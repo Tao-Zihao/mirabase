@@ -36,6 +36,7 @@ npx @mirabase/migrate <your export> --apply    # 导入到 MIRABASE_API_KEY 所�
 | ChatGPT | Settings、Data controls、Export data：`.zip`、解压后的目录，或 `conversations.json`；把已保存记忆的列表粘贴成 `.txt` 文件 | 你最后看到的那条分支上的每段对话及其日期；自定义指令存为偏好 |
 | Claude | Settings、Privacy、Export data：`.zip`、解压后的目录，或其中的 JSON 文件 | 每段对话的最新分支、附件中的文本、项目文档和指令、记忆 |
 | Markdown 目录或 Obsidian 库 | 直接传入目录：`npx @mirabase/migrate markdown ~/Notes/MyVault`（写 `obsidian` 也可以，或省略来源名让命令自动识别）。如果一个目录里既有 `.obsidian/`，又有其他产品的导出（例如在 Obsidian 中打开的 Letta 记忆目录），请明确写出该来源（`letta`、`chatgpt`、`claude`）。 | 每个 `.md` 和 `.txt` 笔记都存为 `/imports/<folder>/` 下带版本的文件，保留 front matter；隐藏目录（`.obsidian/`、`.trash/`）会被跳过 |
+| Claude Code | 项目目录（如 `./my-project`，其中的 `CLAUDE.md`、`CLAUDE.local.md` 和 `.claude/rules/`）以及它的自动记忆目录 `~/.claude/projects/<project>/memory`（[见下文](#migrate-from-claude-code-to-mirabase)） | 上述每个 Markdown 文件原样存为 `/imports/claude-code/<project>/` 下的文件；设置、凭据和会话记录从不读取 |
 | 其他任何系统 | [通用格式](#any-other-system)的 JSON Lines | 记忆、对话和文档 |
 
 ChatGPT 和 Claude 的导出按其结构读取：读取器不认识的记录形状会在计划的 Left out（排除）中计数，绝不会靠猜测处理。账户文件（`user.json`、`users.json`、`login_history.json` 等）从不打开。
@@ -45,6 +46,7 @@ ChatGPT 和 Claude 的导出按其结构读取：读取器不认识的记录形�
 - **每位终端用户一个 Space。** Mem0 和 Zep 按用户 id 归档数据，Hindsight 按 bank，Graphiti 按 group，Letta 按它的 Agent（`agent:<name>`）。导出中包含多个归属时，命令会请你选择：`--space-per-user` 为每个归属查找或创建一个 Space（`--space-prefix mem0:` 为它的外部 id 加上前缀；Space 的名称为 `<Source> <user>`），`--space <id>` 则有意把所有内容放进同一个 Space。每个 Space 都在第一次写入之前解析好：只要有一个 Space 无法使用，命令就会在发送任何数据之前停止。
 - **没有用户归属的项**进入默认 Space；导入计划会统计它们的数量。`--owner <id>` 把它们归到某一位用户名下。
 - **Letta Agent** 以 Agent 自己的名字命名，而不是文件里重新编号的 `agent-0`。同一条命令里出现两个同名 Agent 会使命令停止；请分别传入各个文件，并用 `--name <id>` 指定名称。
+- **Claude Code 文件**存到 `/imports/claude-code/<project>/` 下。project 是项目目录的名称，或用 `--name <project>` 指定；单独指定记忆目录时必须带 `--name`。
 - `--include-history`（Zep、Graphiti、Cognee）会导入来源标记为"已不再成立"的事实，每条存为一个带日期的文本，标题为 `Earlier fact (ended <date>)`，因此它们永远不会变成当前记忆。`--facts`（Hindsight）导入 Hindsight 提取出的事实，而不是原始文档。`--owner-from-tag user:`（Hindsight）把每个文档或事实归到它唯一一个带该前缀的标签的值之下。
 
 ## 随数据一起带过来的信息
@@ -53,7 +55,7 @@ ChatGPT 和 Claude 的导出按其结构读取：读取器不认识的记录形�
 
 | 键 | 值 |
 | --- | --- |
-| `imported_from` | 来源：`mem0`、`zep`、`graphiti`、`letta`、`hindsight`、`chatgpt`、`claude`、`langgraph`、`memos`、`supermemory`、`cognee`、`markdown`、`generic` |
+| `imported_from` | 来源：`mem0`、`zep`、`graphiti`、`letta`、`hindsight`、`chatgpt`、`claude`、`claude-code`、`langgraph`、`memos`、`supermemory`、`cognee`、`markdown`、`generic` |
 | `source_id` | 这一项在来源中的 id |
 | `source_owner` | 它在来源中归属的用户、Agent、bank 或 group |
 | `source_agent`、`source_app`、`source_session` | 它所属的 Agent、应用，以及会话或运行 |
@@ -136,7 +138,7 @@ mirabase-migrate pull mem0 --out <file.jsonl> [--source-url <url>]
 mirabase-migrate undo --state <file> [--apply]
 ```
 
-`--flag=value` 与 `--flag value` 写法等效。`--show <n>` 打印计划中的前 n 项。`--dry-run` 无论还给了什么选项，都不会写入，也不会询问；`--yes` 不经询问直接导入。
+`--flag=value` 与 `--flag value` 写法等效。`--name <id>` 用来指定 Letta Agent 或 Claude Code 项目的名称。`--show <n>` 打印计划中的前 n 项。`--dry-run` 无论还给了什么选项，都不会写入，也不会询问；`--yes` 不经询问直接导入。
 
 ### PowerShell
 
@@ -289,6 +291,35 @@ npx @mirabase/migrate supermemory memories-*.json documents-*.json --owner <name
 ```sh
 npx @mirabase/migrate cognee ./cognee-export
 ```
+
+<a id="migrate-from-claude-code-to-mirabase"></a>
+### 从 Claude Code 迁移到 Mirabase
+
+你已经为 Claude Code 写下的内容（`CLAUDE.md` 文件和自动记忆）会变成 Space 里的文件，你使用的每个 Agent 都能读取。指定项目目录和它的自动记忆目录：
+
+```sh
+npx @mirabase/migrate claude-code ./my-project ~/.claude/projects/<project>/memory
+```
+
+不带 `--apply` 时，它会打印找到了多少个指令文件、规则和记忆文件，不发送任何数据。
+
+| 项目目录中 | 写入为 |
+| --- | --- |
+| `CLAUDE.md` 或 `.claude/CLAUDE.md` | `/imports/claude-code/<project>/CLAUDE.md` |
+| `AGENTS.md`，仅当没有 `CLAUDE.md` 时（此时 Claude Code 会读取它） | `/imports/claude-code/<project>/AGENTS.md` |
+| `CLAUDE.local.md` | `/imports/claude-code/<project>/CLAUDE.local.md` |
+| `.claude/rules/**/*.md` | `/imports/claude-code/<project>/rules/<path>.md` |
+| 记忆目录中：`MEMORY.md` 和每条记忆各一个文件 | `/imports/claude-code/<project>/memory/<name>.md` |
+
+- **文件原样写入**，包括规则里的 `paths:` 等 front matter。
+- **只打开这些路径。** 不会遍历项目目录，因此再大的仓库也没有开销（要像示例那样写出来源名：自动识别会先列出整个目录）。`settings.json`、凭据和会话记录（`*.jsonl`）会计入 "Settings, not data (never opened)"（设置而非数据，从不打开）并且从不读取。`.claude` 里的其余内容（commands、agents、skills）以及不是 Markdown 的文件，会计入"排除"。
+- **符号链接只在你指定的目录内部才会被跟随，** 并且只跟随指向 Markdown 文件的链接：指向 `docs/shared.md` 的共享规则，或指向 `AGENTS.md` 的 `CLAUDE.md`，都会被读取。离开该目录、指向不存在的位置、形成循环或指向其他东西的链接，会列在 "Left out" 下，从不读取。指向项目目录本身，或指向规则目录上层目录的链接也一样，因为那会读取其下的所有内容。
+- **不会跟随 `@path` 导入。** Claude Code 在加载文件时会展开它们；这里会在一条备注里列出每个文件的导入项，方便你有意识地把那些文件加进来。
+- **同一路径对应两个文件时，命令会在发送任何数据之前停止。** `CLAUDE.md` 和 `.claude/CLAUDE.md` 都会变成 `CLAUDE.md`；提示信息会指出这两个文件，由你移走其中一个。
+- **项目（project）** 是项目目录的名称，或 `--name <project>`。记忆目录名为 `memory`；它的上级目录以编码后的路径（`-home-me-my-project`）表示项目，无法可靠地解码，因此单独指定记忆目录时需要 `--name`。
+- **根部有 `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md` 或 `.claude` 的目录就是项目目录，** 即使它同时还有 `MEMORY.md`。有 `MEMORY.md`（或名为 `memory`）且没有上述任何一项的目录是记忆目录。
+- **记忆目录需要写明来源名。** 项目目录在根部有 `CLAUDE.md`、`CLAUDE.local.md`、`.claude/CLAUDE.md` 或 `.claude/rules/` 中的某条规则时，可以被自动识别（只含设置的 `.claude`，或单独一个 `AGENTS.md`，都不够：请写明 `claude-code`）。记忆目录看起来像 Letta 的记忆目录，所以要写 `claude-code`。根部有 `CLAUDE.md` 的笔记目录也会被识别为项目，只读取它的 `CLAUDE.md`、规则和记忆：要导入其中所有 Markdown 文件，请写明 `markdown`。
+- 用户级文件（`~/.claude/CLAUDE.md`、`~/.claude/rules/`）暂不导入。
 
 <a id="any-other-system"></a>
 ## 其他系统
